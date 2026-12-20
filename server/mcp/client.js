@@ -60,13 +60,19 @@ async function query(text, inputs = []) {
     name: 'execute_readonly_query',
     arguments: { sql: sqlText, limit: 500, max_bytes: 4194304 },
   });
-  const textPart = (result.content || []).find((c) => c.type === 'text');
-  if (!textPart) return [];
-  try {
-    return JSON.parse(textPart.text).rows || [];
-  } catch (_) {
-    return [];
+  if (result && result.isError) {
+    const msg = (result.content || []).map((c) => c.text).join(' ').trim();
+    throw new Error('gateway query error: ' + (msg || 'unknown').slice(0, 200));
   }
+  const textPart = (result.content || []).find((c) => c.type === 'text');
+  if (!textPart) throw new Error('gateway returned no content');
+  let parsed;
+  try {
+    parsed = JSON.parse(textPart.text);
+  } catch (_) {
+    throw new Error('gateway returned non-JSON: ' + String(textPart.text).slice(0, 200));
+  }
+  return (parsed && parsed.rows) || [];
 }
 
 /** Run a query with OFFSET/FETCH pagination to fetch all rows (beyond the 500 cap). */
@@ -94,7 +100,7 @@ async function queryChunkedIn(sqlPrefix, idList, sqlSuffix = '') {
   const all = [];
   for (let i = 0; i < unique.length; i += 450) {
     const chunk = unique.slice(i, i + 450).map(Number).join(',');
-    const rows = await query(`${sqlPrefix} IN (${chunk})${sqlSuffix}`, []);
+    const rows = await withRetry(() => query(`${sqlPrefix} IN (${chunk})${sqlSuffix}`, []));
     all.push(...rows);
   }
   return all;
@@ -430,7 +436,7 @@ async function getCreditStatus(channelId = config.app.channelId) {
       AND (s.strCreditFacilityType IS NULL OR s.strCreditFacilityType = 'Credit' OR p.strBusinessPartnerCode = '396217')
     ORDER BY gl.ledgerBalance DESC
   `;
-  const rows = await query(q, [{ name: 'channel', type: sql.BigInt, value: channelId }]);
+  const rows = await withRetry(() => query(q, [{ name: 'channel', type: sql.BigInt, value: channelId }]));
   return rows.map((r) => ({ ...r, territory: resolveTerritoryName(r.territory, r.partnerCode) }));
 }
 
