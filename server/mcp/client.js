@@ -142,7 +142,7 @@ function dateChunks(from, to, days) {
 }
 
 /** Retry a gateway fetch a few times (the gateway intermittently times out). */
-async function withRetry(fn, attempts = 4, delayMs = 6000) {
+async function withRetry(fn, attempts = 6, delayMs = 10000) {
   for (let i = 0; i < attempts; i++) {
     try {
       return await fn();
